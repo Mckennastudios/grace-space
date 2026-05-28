@@ -158,6 +158,15 @@ pub async fn process_chat_sse<S>(
 
         for choice in choices {
             if let Some(delta) = choice.get("delta") {
+                // Grace fork: DeepSeek thinking models stream the chain-of-thought
+                // under `reasoning_content`. Capture it as a reasoning item so it
+                // is passed back on the next turn (required by DeepSeek thinking mode).
+                if let Some(text) = delta.get("reasoning_content").and_then(|v| v.as_str())
+                    && !text.is_empty()
+                {
+                    append_reasoning_text(&tx_event, &mut reasoning_item, text.to_string()).await;
+                }
+
                 if let Some(reasoning) = delta.get("reasoning") {
                     if let Some(text) = reasoning.as_str() {
                         append_reasoning_text(&tx_event, &mut reasoning_item, text.to_string())

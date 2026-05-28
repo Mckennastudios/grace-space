@@ -70,6 +70,15 @@ pub struct EventProcessorWithJsonOutput {
     running_collab_tool_calls: HashMap<String, RunningCollabToolCall>,
     running_web_search_calls: HashMap<String, String>,
     last_critical_error: Option<ThreadErrorEvent>,
+    // Grace fork: accumulates the streaming agent message so we can emit
+    // item.updated deltas (typewriter UX) instead of one terminal item.completed.
+    running_agent_message: Option<RunningAgentMessage>,
+}
+
+#[derive(Debug, Clone)]
+struct RunningAgentMessage {
+    item_id: String,
+    text: String,
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +122,7 @@ impl EventProcessorWithJsonOutput {
             running_collab_tool_calls: HashMap::new(),
             running_web_search_calls: HashMap::new(),
             last_critical_error: None,
+            running_agent_message: None,
         }
     }
 
@@ -120,6 +130,10 @@ impl EventProcessorWithJsonOutput {
         match &event.msg {
             protocol::EventMsg::SessionConfigured(ev) => self.handle_session_configured(ev),
             protocol::EventMsg::ThreadNameUpdated(_) => Vec::new(),
+            protocol::EventMsg::AgentMessageDelta(ev) => self.handle_agent_message_delta(&ev.delta),
+            protocol::EventMsg::AgentMessageContentDelta(ev) => {
+                self.handle_agent_message_delta(&ev.delta)
+            }
             protocol::EventMsg::AgentMessage(ev) => self.handle_agent_message(ev),
             protocol::EventMsg::ItemCompleted(protocol::ItemCompletedEvent {
                 item: codex_protocol::items::TurnItem::Plan(item),
@@ -257,10 +271,48 @@ impl EventProcessorWithJsonOutput {
         vec![]
     }
 
-    fn handle_agent_message(&self, payload: &protocol::AgentMessageEvent) -> Vec<ThreadEvent> {
-        let item = ThreadItem {
-            id: self.get_next_item_id(),
+    // Grace fork: stream the agent's response token-by-token. The first delta
+    // emits item.started; subsequent deltas emit item.updated with the
+    // accumulated text. The terminal AgentMessage finalizes via item.completed
+    // (see handle_agent_message) reusing the same item id.
+    fn handle_agent_message_delta(&mut self, delta: &str) -> Vec<ThreadEvent> {
+        match self.running_agent_message.as_mut() {
+            Some(running) => {
+                running.text.push_str(delta);
+                let item = ThreadItem {
+                    id: running.item_id.clone(),
+                    details: ThreadItemDetails::AgentMessage(AgentMessageItem {
+                        text: running.text.clone(),
+                    }),
+                };
+                vec![ThreadEvent::ItemUpdated(ItemUpdatedEvent { item })]
+            }
+            None => {
+                let item_id = self.get_next_item_id();
+                self.running_agent_message = Some(RunningAgentMessage {
+                    item_id: item_id.clone(),
+                    text: delta.to_string(),
+                });
+                let item = ThreadItem {
+                    id: item_id,
+                    details: ThreadItemDetails::AgentMessage(AgentMessageItem {
+                        text: delta.to_string(),
+                    }),
+                };
+                vec![ThreadEvent::ItemStarted(ItemStartedEvent { item })]
+            }
+        }
+    }
 
+    fn handle_agent_message(&mut self, payload: &protocol::AgentMessageEvent) -> Vec<ThreadEvent> {
+        // Reuse the streamed item's id if deltas were emitted, so consumers see
+        // started → updated* → completed for a single logical message.
+        let id = match self.running_agent_message.take() {
+            Some(running) => running.item_id,
+            None => self.get_next_item_id(),
+        };
+        let item = ThreadItem {
+            id,
             details: ThreadItemDetails::AgentMessage(AgentMessageItem {
                 text: payload.message.clone(),
             }),

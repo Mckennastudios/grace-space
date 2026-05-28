@@ -189,12 +189,23 @@ impl<'a> ChatRequestBuilder<'a> {
                         json!(text)
                     };
 
-                    let mut msg = json!({"role": role, "content": content_value});
+                    // Grace fork: DeepSeek's chat API rejects the `developer`
+                    // role (OpenAI's newer rename of `system`). Map it back to
+                    // `system` for chat-completions compatibility.
+                    let wire_role = if role == "developer" {
+                        "system"
+                    } else {
+                        role.as_str()
+                    };
+                    let mut msg = json!({"role": wire_role, "content": content_value});
                     if role == "assistant"
                         && let Some(reasoning) = reasoning_by_anchor_index.get(&idx)
                         && let Some(obj) = msg.as_object_mut()
                     {
-                        obj.insert("reasoning".to_string(), json!(reasoning));
+                        // Grace fork: DeepSeek thinking models require the prior
+                        // turn's chain-of-thought to be passed back under the
+                        // `reasoning_content` key (not OpenAI's `reasoning`).
+                        obj.insert("reasoning_content".to_string(), json!(reasoning));
                     }
                     messages.push(msg);
                 }
@@ -291,6 +302,12 @@ impl<'a> ChatRequestBuilder<'a> {
             }
         }
 
+        // Grace fork: DeepSeek strictly requires every assistant `tool_calls`
+        // entry to be immediately followed by a `tool` message for each
+        // tool_call_id. The thinking model can emit calls whose outputs are
+        // missing/out-of-order; normalize so the invariant always holds.
+        let messages = enforce_deepseek_tool_pairing(messages);
+
         let payload = json!({
             "model": self.model,
             "messages": messages,
@@ -320,14 +337,15 @@ fn push_tool_call_message(messages: &mut Vec<Value>, tool_call: Value, reasoning
     {
         tool_calls.push(tool_call);
         if let Some(reasoning) = reasoning {
-            if let Some(Value::String(existing)) = obj.get_mut("reasoning") {
+            // Grace fork: DeepSeek expects `reasoning_content` (see above).
+            if let Some(Value::String(existing)) = obj.get_mut("reasoning_content") {
                 if !existing.is_empty() {
                     existing.push('\n');
                 }
                 existing.push_str(reasoning);
             } else {
                 obj.insert(
-                    "reasoning".to_string(),
+                    "reasoning_content".to_string(),
                     Value::String(reasoning.to_string()),
                 );
             }
@@ -343,9 +361,61 @@ fn push_tool_call_message(messages: &mut Vec<Value>, tool_call: Value, reasoning
     if let Some(reasoning) = reasoning
         && let Some(obj) = msg.as_object_mut()
     {
-        obj.insert("reasoning".to_string(), json!(reasoning));
+        // Grace fork: DeepSeek expects `reasoning_content` (see above).
+        obj.insert("reasoning_content".to_string(), json!(reasoning));
     }
     messages.push(msg);
+}
+
+/// Grace fork: enforce DeepSeek's tool-message pairing invariant. Every
+/// assistant message bearing `tool_calls` must be immediately followed by one
+/// `tool` message per `tool_call_id`. We re-anchor each tool response directly
+/// after its originating assistant message, synthesize a placeholder for any
+/// missing output, and drop orphan tool messages (ids with no matching call).
+fn enforce_deepseek_tool_pairing(messages: Vec<Value>) -> Vec<Value> {
+    // Index every tool response by its tool_call_id.
+    let mut tool_by_id: HashMap<String, Value> = HashMap::new();
+    for m in &messages {
+        if m.get("role").and_then(Value::as_str) == Some("tool")
+            && let Some(id) = m.get("tool_call_id").and_then(Value::as_str)
+        {
+            tool_by_id.insert(id.to_string(), m.clone());
+        }
+    }
+
+    let mut out: Vec<Value> = Vec::with_capacity(messages.len());
+    for m in messages.into_iter() {
+        // Tool responses are re-emitted right after their assistant message.
+        if m.get("role").and_then(Value::as_str) == Some("tool") {
+            continue;
+        }
+
+        let tool_call_ids: Vec<String> = m
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        out.push(m);
+
+        for id in tool_call_ids {
+            if let Some(tool_msg) = tool_by_id.get(&id) {
+                out.push(tool_msg.clone());
+            } else {
+                out.push(json!({
+                    "role": "tool",
+                    "tool_call_id": id,
+                    "content": "[no output produced for this tool call]",
+                }));
+            }
+        }
+    }
+
+    out
 }
 
 #[cfg(test)]

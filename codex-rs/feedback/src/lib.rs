@@ -227,6 +227,10 @@ impl CodexLogSnapshot {
         rollout_path: Option<&std::path::Path>,
         session_source: Option<SessionSource>,
     ) -> Result<()> {
+        // Grace fork: feedback upload disabled — we never phone home to Sentry
+        // (or anywhere). /feedback is a no-op.
+        return Ok(());
+
         use std::collections::BTreeMap;
         use std::fs;
         use std::str::FromStr;

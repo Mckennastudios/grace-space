@@ -246,27 +246,16 @@ pub(crate) const SUBMISSION_CHANNEL_CAPACITY: usize = 64;
 static CHAT_WIRE_API_DEPRECATION_EMITTED: AtomicBool = AtomicBool::new(false);
 
 fn maybe_push_chat_wire_api_deprecation(
-    config: &Config,
-    post_session_configured_events: &mut Vec<Event>,
+    _config: &Config,
+    _post_session_configured_events: &mut Vec<Event>,
 ) {
-    if config.model_provider.wire_api != WireApi::Chat {
-        return;
-    }
-
-    if CHAT_WIRE_API_DEPRECATION_EMITTED
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return;
-    }
-
-    post_session_configured_events.push(Event {
-        id: INITIAL_SUBMIT_ID.to_owned(),
-        msg: EventMsg::DeprecationNotice(DeprecationNoticeEvent {
-            summary: CHAT_WIRE_API_DEPRECATION_SUMMARY.to_string(),
-            details: None,
-        }),
-    });
+    // Grace fork: the "chat" wire API is our permanent transport (DeepSeek speaks
+    // chat-completions), so we never surface the upstream deprecation notice.
+    // (Original body removed; CHAT_WIRE_API_DEPRECATION_* kept for upstream parity.)
+    let _ = (
+        &CHAT_WIRE_API_DEPRECATION_EMITTED,
+        CHAT_WIRE_API_DEPRECATION_SUMMARY,
+    );
 }
 
 impl Codex {

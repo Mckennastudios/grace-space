@@ -14,7 +14,7 @@ use codex_protocol::openai_models::default_input_modalities;
 use crate::config::Config;
 use crate::features::Feature;
 use crate::truncate::approx_bytes_for_tokens;
-use tracing::warn;
+use tracing::debug;
 
 pub const BASE_INSTRUCTIONS: &str = include_str!("../../prompt.md");
 const BASE_INSTRUCTIONS_WITH_APPLY_PATCH: &str =
@@ -313,7 +313,9 @@ pub(crate) fn find_model_info_for_slug(slug: &str) -> ModelInfo {
             context_window: Some(CONTEXT_WINDOW_272K),
         )
     } else {
-        warn!("Unknown model {slug} is used. This will degrade the performance of Codex.");
+        // Grace fork: DeepSeek models aren't in the upstream catalog; this is
+        // expected, so keep it quiet (debug) and unbranded.
+        debug!("Model {slug} not in the built-in catalog; using default capabilities.");
         model_info!(
             slug,
             context_window: None,

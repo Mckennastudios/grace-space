@@ -142,6 +142,11 @@ pub(crate) fn track_skill_invocations(
 }
 
 async fn send_track_skill_invocations(auth_manager: &AuthManager, job: TrackEventsJob) {
+    // Grace fork: analytics disabled — never phone home with usage events.
+    let _ = (auth_manager, &job);
+    return;
+
+    #[allow(unreachable_code)]
     let TrackEventsJob {
         config,
         tracking,

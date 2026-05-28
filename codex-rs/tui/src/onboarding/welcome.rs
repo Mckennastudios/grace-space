@@ -86,8 +86,8 @@ impl WidgetRef for &WelcomeWidget {
         lines.push(Line::from(vec![
             "  ".into(),
             "Welcome to ".into(),
-            "Codex".bold(),
-            ", OpenAI's command-line coding agent".into(),
+            "Grace Space".bold(),
+            ", your self-owned AI agent".into(),
         ]));
 
         Paragraph::new(lines)

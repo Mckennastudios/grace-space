@@ -297,13 +297,13 @@ unwrap_used = "deny"
 ignored = ["icu_provider", "openssl-sys", "codex-utils-readiness", "codex-secrets"]
 
 [profile.release]
-lto = "fat"
-# Because we bundle some of these executables with the TypeScript CLI, we
-# remove everything to make the binary as small as possible.
+# Grace fork: thin LTO + parallel codegen units. Fat LTO with codegen-units=1
+# spikes link-time memory past what modest hardware (no swap + earlyoom) allows,
+# getting the final link SIGTERM'd. Thin LTO keeps nearly all the runtime perf at
+# a fraction of the peak memory — fine for an I/O-bound CLI.
+lto = "thin"
 strip = "symbols"
-
-# See https://github.com/openai/codex/issues/1411 for details.
-codegen-units = 1
+codegen-units = 16
 
 [profile.ci-test]
 debug = 1         # Reduce debug symbol size

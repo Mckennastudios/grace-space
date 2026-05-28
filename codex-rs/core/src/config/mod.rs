@@ -1517,7 +1517,8 @@ impl Config {
 
         let review_model = override_review_model.or(cfg.review_model);
 
-        let check_for_update_on_startup = cfg.check_for_update_on_startup.unwrap_or(true);
+        // Grace fork: no self-update check / GitHub phone-home by default.
+        let check_for_update_on_startup = cfg.check_for_update_on_startup.unwrap_or(false);
 
         // Ensure that every field of ConfigRequirements is applied to the final
         // Config.
@@ -1666,7 +1667,9 @@ impl Config {
                     environment,
                     exporter,
                     trace_exporter,
-                    metrics_exporter: OtelExporterKind::Statsig,
+                    // Grace fork: no telemetry — upstream hardcoded Statsig
+                    // metrics (phones home to ab.chatgpt.com). Disabled.
+                    metrics_exporter: OtelExporterKind::None,
                 }
             },
         };

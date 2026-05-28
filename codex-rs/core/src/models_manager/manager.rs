@@ -174,6 +174,14 @@ impl ModelsManager {
         config: &Config,
         refresh_strategy: RefreshStrategy,
     ) -> CoreResult<()> {
+        // Grace fork: never fetch a remote model catalog (that probe hits
+        // api.openai.com). We use the model configured in config.toml directly;
+        // only load a local cache if one exists.
+        let _ = config;
+        self.try_load_cache().await;
+        return Ok(());
+
+        #[allow(unreachable_code)]
         if !config.features.enabled(Feature::RemoteModels)
             || self.auth_manager.get_internal_auth_mode() == Some(AuthMode::ApiKey)
         {
