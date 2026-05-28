@@ -10,10 +10,12 @@ use std::path::PathBuf;
 /// - If `CODEX_HOME` is not set, this function does not verify that the
 ///   directory exists.
 pub fn find_codex_home() -> std::io::Result<PathBuf> {
-    let codex_home_env = std::env::var("CODEX_HOME")
+    // Grace fork: prefer GRACE_HOME; honor CODEX_HOME as a fallback for compat.
+    let home_env = std::env::var("GRACE_HOME")
         .ok()
+        .or_else(|| std::env::var("CODEX_HOME").ok())
         .filter(|val| !val.is_empty());
-    find_codex_home_from_env(codex_home_env.as_deref())
+    find_codex_home_from_env(home_env.as_deref())
 }
 
 fn find_codex_home_from_env(codex_home_env: Option<&str>) -> std::io::Result<PathBuf> {
@@ -54,7 +56,7 @@ fn find_codex_home_from_env(codex_home_env: Option<&str>) -> std::io::Result<Pat
                     "Could not find home directory",
                 )
             })?;
-            p.push(".codex");
+            p.push(".grace");
             Ok(p)
         }
     }
@@ -122,7 +124,7 @@ mod tests {
     fn find_codex_home_without_env_uses_default_home_dir() {
         let resolved = find_codex_home_from_env(None).expect("default CODEX_HOME");
         let mut expected = home_dir().expect("home dir");
-        expected.push(".codex");
+        expected.push(".grace");
         assert_eq!(resolved, expected);
     }
 }
